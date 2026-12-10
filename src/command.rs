@@ -27,12 +27,24 @@ impl Cmd {
 
 /// Re-runs the script, capturing stdout+stderr combined (like thefuck's get_output).
 pub fn run_capture(script: &str, timeout: u64) -> Option<String> {
+    let capture_script = if let Some(rest) = script.strip_prefix("sudo ") {
+        if !rest.trim_start().starts_with("-n ") {
+            format!("sudo -n {}", rest)
+        } else {
+            script.to_string()
+        }
+    } else {
+        script.to_string()
+    };
     let mut child = P::new("bash")
-        .args(["-c", "exec 2>&1; eval \"$1\"", "_", script])
+        .args(["-c", "exec 2>&1; eval \"$1\"", "_", &capture_script])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .env("LC_ALL", "C")
+        .env("RF_RUNNING", "1")
+        .env_remove("RF_HISTORY")
+        .env_remove("RF_SHELL_ALIASES")
         .spawn()
         .ok()?;
     let mut stdout = child.stdout.take()?;

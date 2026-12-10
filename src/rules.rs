@@ -207,15 +207,43 @@ fn git_pop_m(c: &Cmd) -> bool {
 }
 
 // ---------- command not found ----------
+fn unwrap_sudo(c: &Cmd) -> (Cmd, bool) {
+    if c.app() == "sudo" && c.parts.len() > 1 {
+        let rest = c.script.trim_start().strip_prefix("sudo").unwrap_or(&c.script).trim_start();
+        (Cmd::new(rest, &c.output), true)
+    } else {
+        (c.clone(), false)
+    }
+}
 fn no_cmd_m(c: &Cmd) -> bool {
-    !c.parts.is_empty() && c.out_lower().contains("not found") && which(c.app()).is_none() && !c.app().contains('/') && no_cmd_f(c).len() > 0
+    let (inner, had_sudo) = unwrap_sudo(c);
+    if inner.parts.is_empty() || inner.app().contains('/') || which(inner.app()).is_some() {
+        return false;
+    }
+    let out = inner.out_lower();
+    let nf = out.contains("not found")
+        || (had_sudo && (out.contains("password is required") || out.is_empty()));
+    nf && !no_cmd_f(c).is_empty()
 }
 fn no_cmd_f(c: &Cmd) -> Vec<String> {
+    let (inner, had_sudo) = unwrap_sudo(c);
     let exes = all_executables();
-    close_matches(c.app(), &exes, 3, 0.6)
-        .into_iter()
-        .map(|m| format!("{}{}", m, &c.script[c.app().len().min(c.script.len())..]))
-        .collect()
+    let mut out = Vec::new();
+    for m in close_matches(inner.app(), &exes, 3, 0.6) {
+        let fixed = format!("{}{}", m, &inner.script[inner.app().len().min(inner.script.len())..]);
+        if (m == "apt" || m == "apt-get") && inner.parts.len() >= 2 {
+            let sub = &inner.parts[1];
+            let ops: Vec<String> = if m == "apt" { APT_OPS } else { APT_GET_OPS }.iter().map(|s| s.to_string()).collect();
+            if !ops.iter().any(|o| o == sub) {
+                if let Some(best_op) = close_matches(sub, &ops, 1, 0.6).into_iter().next() {
+                    let fixed2 = replace_argument(&fixed, sub, &best_op);
+                    out.push(if had_sudo { format!("sudo {}", fixed2) } else { fixed2 });
+                }
+            }
+        }
+        out.push(if had_sudo { format!("sudo {}", fixed) } else { fixed });
+    }
+    out
 }
 fn apt_nf_m(c: &Cmd) -> bool {
     !c.parts.is_empty() && c.out_lower().contains("command not found") && !apt_nf_f(c).is_empty()
@@ -246,27 +274,39 @@ const APT_GET_OPS: &[&str] = &[
     "clean", "autoclean", "check", "changelog", "download", "autoremove", "autopurge",
 ];
 fn apt_inv_m(c: &Cmd) -> bool {
-    c.is_app(&["apt", "apt-get", "apt-cache"]) && c.output.contains("E: Invalid operation")
+    let (inner, _) = unwrap_sudo(c);
+    inner.is_app(&["apt", "apt-get", "apt-cache"]) && inner.output.contains("E: Invalid operation")
 }
 fn apt_inv_f(c: &Cmd) -> Vec<String> {
-    let bad = c.output.split("E: Invalid operation").nth(1).map(|s| s.trim().split_whitespace().next().unwrap_or("").to_string()).unwrap_or_default();
-    let ops: Vec<String> = if c.app() == "apt" { APT_OPS } else { APT_GET_OPS }.iter().map(|s| s.to_string()).collect();
-    close_matches(&bad, &ops, 3, 0.6).into_iter().map(|m| replace_argument(&c.script, &bad, &m)).collect()
+    let (inner, had_sudo) = unwrap_sudo(c);
+    let bad = inner.output.split("E: Invalid operation").nth(1).map(|s| s.trim().split_whitespace().next().unwrap_or("").to_string()).unwrap_or_default();
+    let ops: Vec<String> = if inner.app() == "apt" { APT_OPS } else { APT_GET_OPS }.iter().map(|s| s.to_string()).collect();
+    close_matches(&bad, &ops, 3, 0.6).into_iter().map(|m| {
+        let fixed = replace_argument(&inner.script, &bad, &m);
+        if had_sudo { format!("sudo {}", fixed) } else { fixed }
+    }).collect()
 }
 fn apt_upg_m(c: &Cmd) -> bool {
-    c.app() == "apt" && c.parts.get(1).map(|s| s == "upgrade").unwrap_or(false) && c.output.contains("apt list --upgradable")
+    let (inner, _) = unwrap_sudo(c);
+    inner.app() == "apt" && inner.parts.get(1).map(|s| s == "upgrade").unwrap_or(false) && inner.output.contains("apt list --upgradable")
 }
-fn apt_upg_f(_: &Cmd) -> Vec<String> {
-    one("apt list --upgradable".into())
+fn apt_upg_f(c: &Cmd) -> Vec<String> {
+    let (_, had_sudo) = unwrap_sudo(c);
+    one(if had_sudo { "sudo apt list --upgradable".into() } else { "apt list --upgradable".into() })
 }
 fn apt_nf_pkg_m(c: &Cmd) -> bool {
-    c.is_app(&["apt", "apt-get"]) && c.output.contains("E: Unable to locate package")
+    let (inner, _) = unwrap_sudo(c);
+    inner.is_app(&["apt", "apt-get"]) && inner.output.contains("E: Unable to locate package")
 }
 fn apt_nf_pkg_f(c: &Cmd) -> Vec<String> {
-    let pkg = c.output.split("E: Unable to locate package").nth(1).map(|s| s.trim().lines().next().unwrap_or("").trim().to_string()).unwrap_or_default();
+    let (inner, had_sudo) = unwrap_sudo(c);
+    let pkg = inner.output.split("E: Unable to locate package").nth(1).map(|s| s.trim().lines().next().unwrap_or("").trim().to_string()).unwrap_or_default();
     let out = run_capture(&format!("apt-cache pkgnames 2>/dev/null"), 8).unwrap_or_default();
     let names: Vec<String> = out.lines().map(|s| s.to_string()).collect();
-    close_matches(&pkg, &names, 3, 0.7).into_iter().map(|m| replace_argument(&c.script, &pkg, &m)).collect()
+    close_matches(&pkg, &names, 3, 0.7).into_iter().map(|m| {
+        let fixed = replace_argument(&inner.script, &pkg, &m);
+        if had_sudo { format!("sudo {}", fixed) } else { fixed }
+    }).collect()
 }
 
 // ---------- pip / python / cargo ----------

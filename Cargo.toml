@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2021"
 description = "rFuck - corrects your previous console command (a Rust port of thefuck for Debian)"
 license = "MIT"
+authors = ["Salvador Teixeira Pontes <teizinh@users.noreply.github.com>"]
+repository = "https://github.com/teizinh/rfuck"
 
 [[bin]]
 name = "rfuck"

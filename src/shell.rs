@@ -15,7 +15,7 @@ pub fn app_alias(alias: &str, shell: &str) -> String {
     export RF_ALIAS={a}
     export RF_SHELL_ALIASES=$(alias)
     export RF_HISTORY="$(fc -ln -10)"
-    RF_CMD=$(rfuck RFUCK_ARGUMENT_PLACEHOLDER "$@") && eval "$RF_CMD"
+    RF_CMD=$(command rfuck RFUCK_ARGUMENT_PLACEHOLDER "$@") && eval "$RF_CMD"
     unset RF_HISTORY
     test -n "$RF_CMD" && print -s "$RF_CMD"
 }}"#,
@@ -39,7 +39,7 @@ end"#,
     export RF_ALIAS={a}
     export RF_SHELL_ALIASES=$(alias)
     export RF_HISTORY=$(fc -ln -10)
-    RF_CMD=$(rfuck RFUCK_ARGUMENT_PLACEHOLDER "$@") && eval "$RF_CMD"
+    RF_CMD=$(command rfuck RFUCK_ARGUMENT_PLACEHOLDER "$@") && eval "$RF_CMD"
     unset RF_HISTORY
     test -n "$RF_CMD" && history -s "$RF_CMD"
 }}"#,
@@ -78,6 +78,6 @@ pub fn previous_command() -> Option<String> {
     hist.lines()
         .rev()
         .map(|l| l.trim())
-        .find(|l| !l.is_empty() && l.split_whitespace().next() != Some(alias.as_str()))
+        .find(|l| !l.is_empty() && !matches!(l.split_whitespace().next(), Some(w) if w == alias || w == "rfuck"))
         .map(|s| s.to_string())
 }

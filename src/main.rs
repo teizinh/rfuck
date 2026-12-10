@@ -23,6 +23,10 @@ Corrects your previous console command.\n\n\
 }
 
 fn main() {
+    if env::var("RF_RUNNING").is_ok() {
+        eprintln!("rfuck: refusing to run recursively");
+        exit(2);
+    }
     let mut args: Vec<String> = env::args().skip(1).collect();
     if let Some(p) = args.iter().position(|a| a == "RFUCK_ARGUMENT_PLACEHOLDER") {
         let tail = args.split_off(p + 1);
@@ -94,6 +98,7 @@ fn main() {
 
     let mut cands: Vec<(i32, String)> = Vec::new();
     for r in rules::all() {
+        if debug { eprintln!("trying {}", r.name); }
         if (r.matches)(&cmd) {
             if debug {
                 eprintln!("Rule matched: {}", r.name);
