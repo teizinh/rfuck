@@ -2,6 +2,7 @@ use std::env;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::sync::OnceLock;
 
 pub fn levenshtein(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
@@ -74,9 +75,13 @@ pub fn which_sudo(name: &str) -> Option<String> {
     None
 }
 
-pub fn all_executables_with_sbin(include_sbin: bool) -> Vec<String> {
-    let mut out = all_executables();
-    if include_sbin {
+pub fn all_executables_with_sbin(include_sbin: bool) -> &'static Vec<String> {
+    if !include_sbin {
+        return all_executables();
+    }
+    static SBIN_CACHE: OnceLock<Vec<String>> = OnceLock::new();
+    SBIN_CACHE.get_or_init(|| {
+        let mut out = all_executables().clone();
         for d in ["/usr/local/sbin", "/usr/sbin", "/sbin"] {
             if let Ok(rd) = fs::read_dir(d) {
                 for e in rd.flatten() {
@@ -88,29 +93,32 @@ pub fn all_executables_with_sbin(include_sbin: bool) -> Vec<String> {
         }
         out.sort();
         out.dedup();
-    }
-    out
+        out
+    })
 }
 
 fn is_exec(p: &Path) -> bool {
     fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
 }
 
-pub fn all_executables() -> Vec<String> {
-    let mut out = Vec::new();
-    let path = env::var("PATH").unwrap_or_default();
-    for d in path.split(':') {
-        if let Ok(rd) = fs::read_dir(d) {
-            for e in rd.flatten() {
-                if is_exec(&e.path()) {
-                    out.push(e.file_name().to_string_lossy().into_owned());
+pub fn all_executables() -> &'static Vec<String> {
+    static CACHE: OnceLock<Vec<String>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        let mut out = Vec::new();
+        let path = env::var("PATH").unwrap_or_default();
+        for d in path.split(':') {
+            if let Ok(rd) = fs::read_dir(d) {
+                for e in rd.flatten() {
+                    if is_exec(&e.path()) {
+                        out.push(e.file_name().to_string_lossy().into_owned());
+                    }
                 }
             }
         }
-    }
-    out.sort();
-    out.dedup();
-    out
+        out.sort();
+        out.dedup();
+        out
+    })
 }
 
 /// Minimal POSIX-ish word splitter honoring quotes and backslashes.
@@ -182,15 +190,4 @@ pub fn replace_argument(script: &str, from: &str, to: &str) -> String {
     } else {
         script.replacen(&format!(" {} ", from), &format!(" {} ", to), 1)
     }
-}
-
-pub fn dirs_in_cwd() -> Vec<String> {
-    fs::read_dir(".")
-        .map(|rd| {
-            rd.flatten()
-                .filter(|e| e.path().is_dir())
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default()
 }

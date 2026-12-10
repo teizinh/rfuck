@@ -1,6 +1,6 @@
 [package]
 name = "rfuck"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "rFuck - corrects your previous console command (a Rust port of thefuck for Debian)"
 license = "MIT"

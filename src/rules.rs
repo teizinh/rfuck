@@ -36,9 +36,7 @@ fn sudo_m(c: &Cmd) -> bool {
     .any(|p| o.contains(p))
 }
 fn sudo_f(c: &Cmd) -> Vec<String> {
-    if c.script.contains("&&") {
-        one(format!("sudo sh -c \"{}\"", c.script.replace('"', "\\\"")))
-    } else if c.script.contains('>') {
+    if c.script.contains("&&") || c.script.contains('>') {
         one(format!("sudo sh -c \"{}\"", c.script.replace('"', "\\\"")))
     } else {
         one(format!("sudo {}", c.script))
@@ -60,7 +58,7 @@ fn cd_mkdir_f(c: &Cmd) -> Vec<String> {
     one(format!("mkdir -p {} && cd {}", d, d))
 }
 fn cd_corr_m(c: &Cmd) -> bool {
-    cd_nosuch(c) && cd_corr_f(c).len() > 0
+    cd_nosuch(c) && !cd_corr_f(c).is_empty()
 }
 fn cd_corr_f(c: &Cmd) -> Vec<String> {
     let target = c.parts[1].trim_end_matches('/').to_string();
@@ -280,7 +278,7 @@ fn apt_inv_m(c: &Cmd) -> bool {
 }
 fn apt_inv_f(c: &Cmd) -> Vec<String> {
     let (inner, had_sudo) = unwrap_sudo(c);
-    let bad = inner.output.split("E: Invalid operation").nth(1).map(|s| s.trim().split_whitespace().next().unwrap_or("").to_string()).unwrap_or_default();
+    let bad = inner.output.split("E: Invalid operation").nth(1).map(|s| s.split_whitespace().next().unwrap_or("").to_string()).unwrap_or_default();
     let ops: Vec<String> = if inner.app() == "apt" { APT_OPS } else { APT_GET_OPS }.iter().map(|s| s.to_string()).collect();
     close_matches(&bad, &ops, 3, 0.6).into_iter().map(|m| {
         let fixed = replace_argument(&inner.script, &bad, &m);
@@ -448,6 +446,31 @@ fn tar_f(c: &Cmd) -> Vec<String> {
     one(format!("{} -xvf", c.script).replace(&format!("{} -xvf", c.script), &c.script.replacen("tar ", "tar -xvf ", 1)))
 }
 
+// ---------- flatpak ----------
+const FLATPAK_OPS: &[&str] = &[
+    "install", "update", "uninstall", "search", "list", "info", "run",
+    "remote-ls", "remote-add", "remote-delete", "remotes", "repair",
+    "history", "override", "permission-show", "kill", "ps",
+];
+fn flatpak_m(c: &Cmd) -> bool {
+    let (inner, _) = unwrap_sudo(c);
+    inner.app() == "flatpak"
+        && inner.parts.len() >= 2
+        && (inner.out_lower().contains("unknown command") || inner.out_lower().contains("is not a flatpak command"))
+}
+fn flatpak_f(c: &Cmd) -> Vec<String> {
+    let (inner, had_sudo) = unwrap_sudo(c);
+    let bad = &inner.parts[1];
+    let ops: Vec<String> = FLATPAK_OPS.iter().map(|s| s.to_string()).collect();
+    close_matches(bad, &ops, 3, 0.6)
+        .into_iter()
+        .map(|m| {
+            let fixed = replace_argument(&inner.script, bad, &m);
+            if had_sudo { format!("sudo {}", fixed) } else { fixed }
+        })
+        .collect()
+}
+
 macro_rules! r {
     ($n:expr, $p:expr, $m:expr, $f:expr) => {
         Rule { name: $n, priority: $p, matches: $m, fix: $f }
@@ -484,6 +507,7 @@ fn base() -> Vec<Rule> {
         r!("apt_invalid_operation", 1000, apt_inv_m, apt_inv_f),
         r!("apt_list_upgradable", 1000, apt_upg_m, apt_upg_f),
         r!("apt_package_not_found", 1000, apt_nf_pkg_m, apt_nf_pkg_f),
+        r!("flatpak_unknown_command", 1000, flatpak_m, flatpak_f),
         r!("pip_unknown_command", 1000, pip_m, pip_f),
         r!("python_command", 1000, py_cmd_m, py_cmd_f),
         r!("python_execute", 1000, py_exec_m, py_exec_f),
