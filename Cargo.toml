@@ -6,6 +6,8 @@ description = "rFuck - corrects your previous console command (a Rust port of th
 license = "MIT"
 authors = ["Salvador Teixeira Pontes <teizinh@users.noreply.github.com>"]
 repository = "https://github.com/teizinh/rfuck"
+keywords = ["cli", "thefuck", "shell", "debian", "productivity"]
+categories = ["command-line-utilities"]
 
 [[bin]]
 name = "rfuck"
