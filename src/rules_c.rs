@@ -178,10 +178,13 @@ fn gulp_f(c: &Cmd) -> Vec<String> {
 
 // ---------- history ----------
 fn history_m(c: &Cmd) -> bool {
-    !close_matches(&c.script, &history_lines(c), 3, 0.6).is_empty()
+    if c.out_lower().contains("password is required") {
+        return false;
+    }
+    !close_matches(&c.script, &history_lines(c), 3, 0.75).is_empty()
 }
 fn history_f(c: &Cmd) -> Vec<String> {
-    get_closest(&c.script, &history_lines(c)).into_iter().collect()
+    close_matches(&c.script, &history_lines(c), 1, 0.75)
 }
 
 // ---------- hostscli ----------

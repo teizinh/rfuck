@@ -217,7 +217,8 @@ fn unwrap_sudo(c: &Cmd) -> (Cmd, bool) {
 }
 fn no_cmd_m(c: &Cmd) -> bool {
     let (inner, had_sudo) = unwrap_sudo(c);
-    if inner.parts.is_empty() || inner.app().contains('/') || which(inner.app()).is_some() {
+    let found = if had_sudo { which_sudo(inner.app()).is_some() } else { which(inner.app()).is_some() };
+    if inner.parts.is_empty() || inner.app().contains('/') || found {
         return false;
     }
     let out = inner.out_lower();
@@ -227,7 +228,7 @@ fn no_cmd_m(c: &Cmd) -> bool {
 }
 fn no_cmd_f(c: &Cmd) -> Vec<String> {
     let (inner, had_sudo) = unwrap_sudo(c);
-    let exes = all_executables();
+    let exes = all_executables_with_sbin(had_sudo);
     let mut out = Vec::new();
     for m in close_matches(inner.app(), &exes, 3, 0.6) {
         let fixed = format!("{}{}", m, &inner.script[inner.app().len().min(inner.script.len())..]);

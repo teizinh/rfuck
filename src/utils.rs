@@ -61,6 +61,37 @@ pub fn which(name: &str) -> Option<String> {
     None
 }
 
+pub fn which_sudo(name: &str) -> Option<String> {
+    if let Some(p) = which(name) {
+        return Some(p);
+    }
+    for d in ["/usr/local/sbin", "/usr/sbin", "/sbin"] {
+        let p = Path::new(d).join(name);
+        if is_exec(&p) {
+            return Some(p.to_string_lossy().into_owned());
+        }
+    }
+    None
+}
+
+pub fn all_executables_with_sbin(include_sbin: bool) -> Vec<String> {
+    let mut out = all_executables();
+    if include_sbin {
+        for d in ["/usr/local/sbin", "/usr/sbin", "/sbin"] {
+            if let Ok(rd) = fs::read_dir(d) {
+                for e in rd.flatten() {
+                    if is_exec(&e.path()) {
+                        out.push(e.file_name().to_string_lossy().into_owned());
+                    }
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+    }
+    out
+}
+
 fn is_exec(p: &Path) -> bool {
     fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
 }
