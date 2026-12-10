@@ -1,0 +1,15 @@
+[package]
+name = "rfuck"
+version = "0.1.0"
+edition = "2021"
+description = "rFuck - corrects your previous console command (a Rust port of thefuck for Debian)"
+license = "MIT"
+
+[[bin]]
+name = "rfuck"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
