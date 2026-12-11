@@ -274,11 +274,31 @@ const APT_GET_OPS: &[&str] = &[
 ];
 fn apt_inv_m(c: &Cmd) -> bool {
     let (inner, _) = unwrap_sudo(c);
-    inner.is_app(&["apt", "apt-get", "apt-cache"]) && inner.output.contains("E: Invalid operation")
+    if !inner.is_app(&["apt", "apt-get", "apt-cache"]) {
+        return false;
+    }
+    if inner.output.contains("Invalid operation") {
+        return true;
+    }
+    // Fallback when sudo -n requires password or locale differs: check unknown subcommand directly
+    if let Some(op) = inner.parts.get(1) {
+        if !op.starts_with('-') {
+            let ops = if inner.app() == "apt" { APT_OPS } else { APT_GET_OPS };
+            return !ops.contains(&op.as_str()) && !close_matches(op, &ops.iter().map(|s| s.to_string()).collect::<Vec<_>>(), 1, 0.6).is_empty();
+        }
+    }
+    false
 }
 fn apt_inv_f(c: &Cmd) -> Vec<String> {
     let (inner, had_sudo) = unwrap_sudo(c);
-    let bad = inner.output.split("E: Invalid operation").nth(1).map(|s| s.split_whitespace().next().unwrap_or("").to_string()).unwrap_or_default();
+    let bad = inner
+        .output
+        .split("Invalid operation")
+        .nth(1)
+        .and_then(|s| s.split_whitespace().next())
+        .map(|s| s.to_string())
+        .or_else(|| inner.parts.get(1).cloned())
+        .unwrap_or_default();
     let ops: Vec<String> = if inner.app() == "apt" { APT_OPS } else { APT_GET_OPS }.iter().map(|s| s.to_string()).collect();
     close_matches(&bad, &ops, 3, 0.6).into_iter().map(|m| {
         let fixed = replace_argument(&inner.script, &bad, &m);
@@ -295,11 +315,11 @@ fn apt_upg_f(c: &Cmd) -> Vec<String> {
 }
 fn apt_nf_pkg_m(c: &Cmd) -> bool {
     let (inner, _) = unwrap_sudo(c);
-    inner.is_app(&["apt", "apt-get"]) && inner.output.contains("E: Unable to locate package")
+    inner.is_app(&["apt", "apt-get"]) && inner.output.contains("Unable to locate package")
 }
 fn apt_nf_pkg_f(c: &Cmd) -> Vec<String> {
     let (inner, had_sudo) = unwrap_sudo(c);
-    let pkg = inner.output.split("E: Unable to locate package").nth(1).map(|s| s.trim().lines().next().unwrap_or("").trim().to_string()).unwrap_or_default();
+    let pkg = inner.output.split("Unable to locate package").nth(1).map(|s| s.trim().lines().next().unwrap_or("").trim().to_string()).unwrap_or_default();
     let out = run_capture(&format!("apt-cache pkgnames 2>/dev/null"), 8).unwrap_or_default();
     let names: Vec<String> = out.lines().map(|s| s.to_string()).collect();
     close_matches(&pkg, &names, 3, 0.7).into_iter().map(|m| {
