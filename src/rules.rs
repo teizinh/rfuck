@@ -349,13 +349,23 @@ fn py_exec_m(c: &Cmd) -> bool {
 fn py_exec_f(c: &Cmd) -> Vec<String> {
     one(format!("{}.py", c.script))
 }
+const CARGO_OPS: &[&str] = &[
+    "build", "run", "test", "check", "clean", "doc", "new", "init", "add",
+    "remove", "update", "install", "uninstall", "clippy", "fmt", "bench", "publish", "search",
+];
 fn cargo_m(c: &Cmd) -> bool {
-    c.app() == "cargo" && c.output.contains("no such command") && c.output.contains("Did you mean")
+    c.app() == "cargo" && c.output.contains("no such command")
 }
 fn cargo_f(c: &Cmd) -> Vec<String> {
     let bad = c.parts.get(1).cloned().unwrap_or_default();
-    let good = c.output.split("Did you mean `").nth(1).and_then(|s| s.split('`').next()).unwrap_or("");
-    if good.is_empty() { vec![] } else { one(replace_argument(&c.script, &bad, good)) }
+    if let Some(good) = c.output.split("Did you mean `").nth(1).and_then(|s| s.split('`').next()).filter(|s| !s.is_empty()) {
+        return one(replace_argument(&c.script, &bad, good));
+    }
+    let ops: Vec<String> = CARGO_OPS.iter().map(|s| s.to_string()).collect();
+    close_matches(&bad, &ops, 3, 0.55)
+        .into_iter()
+        .map(|m| replace_argument(&c.script, &bad, &m))
+        .collect()
 }
 
 // ---------- coreutils ----------
@@ -445,13 +455,34 @@ fn man_f(c: &Cmd) -> Vec<String> {
     let a = c.parts.get(1).cloned().unwrap_or_default();
     vec![format!("{} --help", a)]
 }
+const SYSTEMCTL_OPS: &[&str] = &[
+    "start", "stop", "restart", "reload", "enable", "disable", "status",
+    "is-active", "is-enabled", "mask", "unmask", "daemon-reload", "list-units",
+];
 fn systemctl_m(c: &Cmd) -> bool {
-    c.app() == "systemctl" && c.parts.len() >= 3 && c.out_lower().contains("unknown operation") || (c.app() == "systemctl" && c.parts.len() >= 3 && c.output.contains("Unknown command verb"))
+    let (inner, _) = unwrap_sudo(c);
+    inner.app() == "systemctl"
+        && inner.parts.len() >= 2
+        && (inner.out_lower().contains("unknown operation") || inner.output.contains("Unknown command verb"))
 }
 fn systemctl_f(c: &Cmd) -> Vec<String> {
-    let mut p = c.parts.clone();
-    p.swap(1, 2);
-    one(join_quoted(&p))
+    let (inner, had_sudo) = unwrap_sudo(c);
+    let ops: Vec<String> = SYSTEMCTL_OPS.iter().map(|s| s.to_string()).collect();
+    let mut out = Vec::new();
+    // If user swapped service and subcommand (e.g. `systemctl ssh status`), swap them back first
+    if inner.parts.len() >= 3 && SYSTEMCTL_OPS.contains(&inner.parts[2].as_str()) {
+        let mut p = inner.parts.clone();
+        p.swap(1, 2);
+        let fixed = join_quoted(&p);
+        out.push(if had_sudo { format!("sudo {}", fixed) } else { fixed });
+    }
+    if let Some(bad) = inner.parts.get(1) {
+        for m in close_matches(bad, &ops, 3, 0.6) {
+            let fixed = replace_argument(&inner.script, bad, &m);
+            out.push(if had_sudo { format!("sudo {}", fixed) } else { fixed });
+        }
+    }
+    out
 }
 fn ln_m(c: &Cmd) -> bool {
     c.app() == "ln" && c.out_lower().contains("failed to create") && c.out_lower().contains("file exists")
@@ -468,7 +499,7 @@ fn tar_f(c: &Cmd) -> Vec<String> {
 
 // ---------- flatpak ----------
 const FLATPAK_OPS: &[&str] = &[
-    "install", "update", "uninstall", "search", "list", "info", "run",
+    "install", "update", "upgrade", "uninstall", "search", "list", "info", "run",
     "remote-ls", "remote-add", "remote-delete", "remotes", "repair",
     "history", "override", "permission-show", "kill", "ps",
 ];
