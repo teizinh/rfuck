@@ -535,6 +535,7 @@ pub fn all() -> Vec<Rule> {
     v.extend(crate::rules_b::all());
     v.extend(crate::rules_c::all());
     v.extend(crate::rules_d::all());
+    v.extend(crate::rules_distros::all());
     v
 }
 

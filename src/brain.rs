@@ -13,6 +13,10 @@ const KNOWN_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("cargo", &["build", "run", "test", "check", "clean", "doc", "new", "init", "add", "remove", "update", "install", "clippy", "fmt"]),
     ("systemctl", &["start", "stop", "restart", "reload", "enable", "disable", "status", "is-active", "is-enabled", "daemon-reload", "list-units"]),
     ("docker", &["ps", "run", "exec", "build", "pull", "push", "images", "logs", "stop", "start", "rm", "rmi", "compose"]),
+    ("dnf", &["install", "upgrade", "update", "remove", "autoremove", "search", "info", "list", "clean", "check-update", "reinstall"]),
+    ("zypper", &["install", "remove", "update", "upgrade", "dup", "dist-upgrade", "search", "info", "refresh", "clean"]),
+    ("apk", &["add", "del", "update", "upgrade", "fix", "search", "info", "list", "cache"]),
+    ("eselect", &["profile", "kernel", "python", "ruby", "java-vm", "locale", "editor", "pager", "opengl", "wine", "rust"]),
 ];
 
 pub struct Brain {

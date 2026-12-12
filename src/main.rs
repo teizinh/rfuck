@@ -5,6 +5,7 @@ mod rules_a;
 mod rules_b;
 mod rules_c;
 mod rules_d;
+mod rules_distros;
 mod shell;
 mod ui;
 mod utils;
