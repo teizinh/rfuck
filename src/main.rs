@@ -1,3 +1,4 @@
+mod brain;
 mod command;
 mod rules;
 mod rules_a;
@@ -96,7 +97,13 @@ fn main() {
         eprintln!("Command: {:?}", cmd);
     }
 
+    let mut brain = brain::Brain::load();
     let mut cands: Vec<(i32, String)> = Vec::new();
+    for (p, s) in brain.suggest(&cmd) {
+        if s != cmd.script && !cands.iter().any(|(_, x)| *x == s) {
+            cands.push((p, s));
+        }
+    }
     for r in rules::all() {
         if debug { eprintln!("trying {}", r.name); }
         if (r.matches)(&cmd) {
@@ -110,6 +117,7 @@ fn main() {
             }
         }
     }
+    brain.rerank(&script, &mut cands);
     cands.sort_by_key(|(p, _)| *p);
     let list: Vec<String> = cands.into_iter().map(|(_, c)| c).collect();
     if list.is_empty() {
@@ -117,7 +125,10 @@ fn main() {
         exit(1);
     }
     match ui::select(&list, !yes) {
-        ui::Choice::Run(i) => println!("{}", list[i]),
+        ui::Choice::Run(i) => {
+            brain.learn(&script, &list[i]);
+            println!("{}", list[i]);
+        }
         ui::Choice::Abort => exit(1),
     }
 }

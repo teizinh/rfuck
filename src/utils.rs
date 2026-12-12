@@ -32,11 +32,109 @@ pub fn ratio(a: &str, b: &str) -> f64 {
     (t - d.min(t)) as f64 / t as f64
 }
 
-/// Like Python's difflib.get_close_matches (n=3, cutoff=0.6 by default).
+fn collapse_repeats(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut prev: Option<char> = None;
+    for c in s.chars() {
+        if prev != Some(c) {
+            out.push(c);
+            prev = Some(c);
+        }
+    }
+    out
+}
+
+fn qwerty_adjacent(a: char, b: char) -> bool {
+    const ROWS: [&str; 3] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+    let (a, b) = (a.to_ascii_lowercase(), b.to_ascii_lowercase());
+    let pos = |ch: char| -> Option<(isize, isize)> {
+        for (r, row) in ROWS.iter().enumerate() {
+            if let Some(c) = row.find(ch) {
+                return Some((r as isize, c as isize));
+            }
+        }
+        None
+    };
+    if let (Some((r1, c1)), Some((r2, c2))) = (pos(a), pos(b)) {
+        (r1 - r2).abs() <= 1 && (c1 - c2).abs() <= 1
+    } else {
+        false
+    }
+}
+
+fn weighted_distance(a: &str, b: &str) -> f64 {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<f64> = (0..=b.len()).map(|j| j as f64).collect();
+    let mut prev2: Vec<f64> = vec![0.0; b.len() + 1];
+    for i in 1..=a.len() {
+        let mut cur = vec![i as f64; b.len() + 1];
+        for j in 1..=b.len() {
+            let cost = if a[i - 1] == b[j - 1] {
+                0.0
+            } else if qwerty_adjacent(a[i - 1], b[j - 1]) {
+                0.6
+            } else {
+                1.0
+            };
+            cur[j] = (prev[j] + 1.0).min(cur[j - 1] + 1.0).min(prev[j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                cur[j] = cur[j].min(prev2[j - 2] + 0.7);
+            }
+        }
+        prev2 = std::mem::replace(&mut prev, cur);
+    }
+    prev[b.len()]
+}
+
+fn is_subseq(short: &str, long: &str) -> bool {
+    let mut it = long.chars();
+    for c in short.chars() {
+        if !it.any(|x| x == c) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Keyboard-, transposition-, repetition-, and abbreviation-aware similarity in [0.0, 1.0].
+pub fn smart_score(a: &str, b: &str) -> f64 {
+    let a_l = a.to_lowercase();
+    let b_l = b.to_lowercase();
+    if a_l == b_l {
+        return 1.0;
+    }
+    let t = (a_l.chars().count() + b_l.chars().count()) as f64;
+    if t == 0.0 {
+        return 1.0;
+    }
+    let wd = weighted_distance(&a_l, &b_l);
+    let base = (t - wd.min(t)) / t;
+
+    let ca = collapse_repeats(&a_l);
+    let cb = collapse_repeats(&b_l);
+    let ct = (ca.chars().count() + cb.chars().count()) as f64;
+    let collapsed = if ct > 0.0 {
+        let cwd = weighted_distance(&ca, &cb);
+        ((ct - cwd.min(ct)) / ct) * 0.96
+    } else {
+        0.0
+    };
+
+    let subseq_bonus = if a_l.len() >= 3 && b_l.len() > a_l.len() && is_subseq(&a_l, &b_l) {
+        (0.55 + 0.35 * (a_l.len() as f64 / b_l.len() as f64)).min(0.9)
+    } else {
+        0.0
+    };
+
+    base.max(collapsed).max(subseq_bonus)
+}
+
+/// Like Python's difflib.get_close_matches, enhanced with smart_score for heavy typos.
 pub fn close_matches(word: &str, possibilities: &[String], n: usize, cutoff: f64) -> Vec<String> {
     let mut v: Vec<(f64, &String)> = possibilities
         .iter()
-        .map(|p| (ratio(word, p), p))
+        .map(|p| (smart_score(word, p), p))
         .filter(|(r, _)| *r >= cutoff)
         .collect();
     v.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap().then(a.1.cmp(b.1)));
